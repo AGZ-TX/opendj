@@ -384,19 +384,15 @@ struct Finger {
     controls: Arc<Controls>,
     track: usize,
     pitch: u8,
-    /// Whether it bent the track's pitch or moved its timbre or pressure,
-    /// to put them back when it lets go.
-    moved: bool,
 }
 
 /// Fingers held, by phone and the page's finger id.
 static FINGERS: Mutex<Option<HashMap<(u64, i64), Finger>>> = Mutex::new(None);
 
-/// How far channel pitch bend reaches, in semitones, until notes carry
-/// their own bend: the usual synth default.
-const BEND_RANGE: f64 = 2.0;
-
 /// Plays a note message from the page (see [`opendj_remote::NoteSink`]).
+/// Moves go to the note's own expression; the engine decides how the
+/// instrument hears it (channel bend, CC 74 and pressure while one key
+/// holds the track, per-note where the instrument takes it).
 pub fn notes(client: u64, method: &str, params: &Value) {
     let Ok(mut fingers) = FINGERS.lock() else {
         return;
@@ -407,7 +403,7 @@ pub fn notes(client: u64, method: &str, params: &Value) {
         "note.on" => {
             // The same finger again before its release: that note ends.
             if let Some(old) = fingers.remove(&(client, id)) {
-                release(fingers, old);
+                release(old);
             }
             let Some(controls) = CONTROLS.lock().ok().and_then(|c| c.clone()) else {
                 return;
@@ -429,35 +425,19 @@ pub fn notes(client: u64, method: &str, params: &Value) {
                     controls,
                     track,
                     pitch,
-                    moved: false,
                 },
             );
         }
         "note.move" => {
-            let Some(f) = fingers.get(&(client, id)) else {
-                return;
-            };
-            // One channel per track for now: only a finger alone on its
-            // track bends and shapes it, so chords don't wobble together.
-            let alone = fingers
-                .values()
-                .filter(|o| o.track == f.track && Arc::ptr_eq(&o.controls, &f.controls))
-                .count()
-                == 1;
-            if !alone {
-                return;
-            }
-            let (c, t) = (f.controls.clone(), f.track);
-            for data in expression(params) {
-                c.midi(t, data);
-            }
-            if let Some(f) = fingers.get_mut(&(client, id)) {
-                f.moved = true;
+            if let Some(f) = fingers.get(&(client, id)) {
+                let (bend, slide, press) = expression(params);
+                f.controls
+                    .note_expression(f.track, f.pitch, bend, slide, press);
             }
         }
         "note.off" => {
             if let Some(f) = fingers.remove(&(client, id)) {
-                release(fingers, f);
+                release(f);
             }
         }
         // The phone went away: every note it held ends.
@@ -465,7 +445,7 @@ pub fn notes(client: u64, method: &str, params: &Value) {
             let held: Vec<_> = fingers.keys().filter(|k| k.0 == client).copied().collect();
             for k in held {
                 if let Some(f) = fingers.remove(&k) {
-                    release(fingers, f);
+                    release(f);
                 }
             }
         }
@@ -473,37 +453,19 @@ pub fn notes(client: u64, method: &str, params: &Value) {
     }
 }
 
-/// Ends a finger's note, and once its track holds no other finger, puts
-/// back the bend, timbre and pressure it moved.
-fn release(others: &HashMap<(u64, i64), Finger>, f: Finger) {
+fn release(f: Finger) {
     f.controls.note(f.track, f.pitch, 0.0);
-    let last = !others
-        .values()
-        .any(|o| o.track == f.track && Arc::ptr_eq(&o.controls, &f.controls));
-    if f.moved && last {
-        for data in expression(&json!({"bend": 0.0, "slide": 0.0, "press": 0.0})) {
-            f.controls.midi(f.track, data);
-        }
-    }
 }
 
-/// A finger's move as channel messages: pitch bend (in semitones from its
-/// note), timbre on CC 74 (0..1, from its slide) and channel pressure.
-fn expression(params: &Value) -> Vec<[u8; 3]> {
-    let mut out = Vec::new();
-    if let Some(bend) = params["bend"].as_f64() {
-        let v = (8192.0 + bend / BEND_RANGE * 8191.0)
-            .round()
-            .clamp(0.0, 16383.0) as u16;
-        out.push([0xE0, (v & 0x7F) as u8, (v >> 7) as u8]);
-    }
-    if let Some(slide) = params["slide"].as_f64() {
-        out.push([0xB0, 74, (slide.clamp(0.0, 1.0) * 127.0).round() as u8]);
-    }
-    if let Some(press) = params["press"].as_f64() {
-        out.push([0xD0, (press.clamp(0.0, 1.0) * 127.0).round() as u8, 0]);
-    }
-    out
+/// A finger's move: bend in semitones from its note, slide and pressure
+/// 0..1. A value the page left out is at rest.
+fn expression(params: &Value) -> (f32, f32, f32) {
+    let get = |k: &str| params[k].as_f64().unwrap_or(0.0) as f32;
+    (
+        get("bend").clamp(-48.0, 48.0),
+        get("slide").clamp(0.0, 1.0),
+        get("press").clamp(0.0, 1.0),
+    )
 }
 
 #[cfg(test)]
@@ -511,15 +473,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn moves_become_bend_timbre_and_pressure() {
+    fn moves_are_kept_in_range() {
         assert_eq!(
-            expression(&json!({"bend": 0.0, "slide": 1.0, "press": 0.5})),
-            vec![[0xE0, 0, 64], [0xB0, 74, 127], [0xD0, 64, 0]]
+            expression(&json!({"bend": 1.5, "slide": 2.0, "press": -1.0})),
+            (1.5, 1.0, 0.0)
         );
-        // A whole tone up is the top of the default range; past it stops there.
-        assert_eq!(expression(&json!({"bend": 2.0}))[0], [0xE0, 0x7F, 0x7F]);
-        assert_eq!(expression(&json!({"bend": 7.0}))[0], [0xE0, 0x7F, 0x7F]);
-        assert_eq!(expression(&json!({"bend": -2.0}))[0], [0xE0, 1, 0]);
-        assert!(expression(&json!({})).is_empty());
+        assert_eq!(expression(&json!({})), (0.0, 0.0, 0.0));
+        assert_eq!(expression(&json!({"bend": -99.0})).0, -48.0);
     }
 }

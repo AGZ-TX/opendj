@@ -49,7 +49,7 @@
 - [x] 5.5 Keys for the picked MIDI track: piano, drum pads, and a note grid as on Push and Launchpad (in key or chromatic, rows in fourths, thirds or sequential, 8×8 when it fills the page); velocity from where a pad is hit; notes played on the remote's socket thread, one per finger
 - [x] 5.6 Finger moves: slide up and down for timbre, Glide to bend, Apple Pencil pressure; on the track's channel until per-note expression lands (`Controls::note_expression`, then MPE)
 - [x] 5.7 XY: four balls, each moving two of the picked track's knobs; gestures recorded in time loop with the Session; four snapshots
-- [ ] 5.8 Per-note expression (MPE) once the Session engine has it
+- [x] 5.8 Finger moves go to the Session's per-note expression (`Controls::note_expression`); per-note channels for MPE synths come with the engine change add-session-mpe
 - [ ] 5.9 Test on an iPad: touch, note latency over Wi-Fi, Keys with two hands
 
 ## 4. Waveform on the GPU
