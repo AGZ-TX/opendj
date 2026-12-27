@@ -537,7 +537,7 @@ impl Browser {
                         Some(QuarantineFix::Move) => b.quarantine_removed_files(&ids),
                         Some(QuarantineFix::ShowFolder) => {
                             if let Some(dir) = b.quarantine_root().filter(|d| d.is_dir()) {
-                                crate::files::reveal(&dir);
+                                crate::files::open_folder(&dir);
                             }
                         }
                         _ => b.bring_back_removed(&ids),
@@ -615,7 +615,7 @@ impl Browser {
         ui.on_show_quarantine(move || {
             w(&|b| {
                 if let Some(dir) = b.quarantine_root().filter(|d| d.is_dir()) {
-                    crate::files::reveal(&dir);
+                    crate::files::open_folder(&dir);
                 }
             })
         });
