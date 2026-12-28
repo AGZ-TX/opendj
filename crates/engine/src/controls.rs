@@ -114,11 +114,20 @@ pub(crate) struct DeckControls {
     /// Stems in the loaded track (0 without stems).
     pub(crate) stem_count: ControlHandle,
     pub(crate) stems: [StemControls; crate::stems::MAX_STEMS],
-    /// The effect sent stems go into: 1 Echo, 2 Reverb, 3 Roll, 4 Trans
-    /// (see [`crate::effects::STEM_FX`]).
+    /// The effect sent stems go into: 1 Echo, 2 Reverb, 3 Roll, 4 Trans,
+    /// 5 Brake (see [`crate::effects::STEM_FX`]).
     pub(crate) stem_fx: ControlHandle,
-    /// Beats Roll and Trans repeat or chop, 1/16 to 1.
+    /// Beats Roll and Trans repeat or chop, and Brake takes to stop, 1/16 to 1.
     pub(crate) stem_fx_beats: ControlHandle,
+    /// STEMS pads echo out instead of muting (`stem_fx_mode`).
+    pub(crate) stem_fx_mode: ControlHandle,
+    /// STEMS pad FX and isolation: the engine applies mute and send from these.
+    pub(crate) acapella: ControlHandle,
+    pub(crate) instrumental: ControlHandle,
+    pub(crate) vocal_echo: ControlHandle,
+    pub(crate) drum_echo: ControlHandle,
+    pub(crate) instrumental_echo: ControlHandle,
+    pub(crate) instrumental_brake: ControlHandle,
     pub(crate) play: ControlHandle,
     /// Gapless playback: the deck (1 to 4) that starts on the very sample
     /// this deck's track ends, or 0. Cleared once it has started.
@@ -451,9 +460,6 @@ impl DeckControls {
             })
             .collect();
         rolls.push((0.0, reg.push(g, "beatlooproll_activate"), Edge::default()));
-        // The STEMS pads' Stems FX layer, where a stem's pad echoes it out
-        // instead of muting it; the screen and controllers share it.
-        reg.toggle(g, "stem_fx_mode");
         Self {
             stem_count: reg.indicator(g, "stem_count", crate::stems::MAX_STEMS as f64),
             stems: std::array::from_fn(|s| {
@@ -476,6 +482,13 @@ impl DeckControls {
                 Behavior::Free,
             ),
             stem_fx_beats: reg.create(g, "stem_fx_beats", 0.5, 0.0625, 1.0, Behavior::Free),
+            stem_fx_mode: reg.toggle(g, "stem_fx_mode"),
+            acapella: reg.toggle(g, "acapella"),
+            instrumental: reg.toggle(g, "instrumental"),
+            vocal_echo: reg.toggle(g, "vocal_echo"),
+            drum_echo: reg.toggle(g, "drum_echo"),
+            instrumental_echo: reg.toggle(g, "instrumental_echo"),
+            instrumental_brake: reg.toggle(g, "instrumental_brake"),
             play: reg.toggle(g, "play"),
             play_next: reg.create(g, "play_next", 0.0, 0.0, 4.0, Behavior::Free),
             pfl: reg.toggle(g, "pfl"),

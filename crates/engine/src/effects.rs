@@ -4845,12 +4845,15 @@ fn beats_parameter(wanted: f32, lo: i32, hi: i32) -> f32 {
 /// Echo and Reverb add to the stems, which play on dry (muting a sent stem
 /// leaves its echo). Roll and Trans take the sent stems' place: a roll of
 /// them, or them chopped in time, `[ChannelN],stem_fx_beats` long, and
-/// stop as soon as nothing is sent (a controller's drum roll).
-pub const STEM_FX: [&str; 4] = ["Echo", "Reverb", "Roll", "Trans"];
+/// stop as soon as nothing is sent (a controller's drum roll). Brake is a
+/// vinyl-stop of the sent stems over that many beats; letting go fades
+/// them back to the dry playhead.
+pub const STEM_FX: [&str; 5] = ["Echo", "Reverb", "Roll", "Trans", "Brake"];
 
-/// `stem_fx` values for Roll and Trans.
+/// `stem_fx` values for Roll, Trans and Brake.
 const STEM_ROLL: usize = 3;
 const STEM_TRANS: usize = 4;
+pub(crate) const STEM_BRAKE: usize = 5;
 
 /// How long a stem effect rings on once nothing is sent into it, in
 /// seconds, before the deck stops running it.
@@ -4862,7 +4865,8 @@ const STEM_ECHO_BEATS: f32 = 0.5;
 /// A deck's stem effect: the stems sent to it (each at its level, with
 /// the dry stems still playing in the deck) come back as the effect alone,
 /// added to the deck. Muting a sent stem leaves its echo or reverb ringing
-/// on: the echo out of a vocal.
+/// on: the echo out of a vocal. Brake (and Roll/Trans) replace the sent
+/// stems instead.
 pub(crate) struct StemFx {
     preset: usize,
     inst: Instance,
@@ -4870,6 +4874,12 @@ pub(crate) struct StemFx {
     tail: f32,
     tail_len: f32,
     sample_rate: f32,
+    /// Brake is replacing the sent stems: fade this 0→1 when they start
+    /// feeding and 1→0 when they stop, so an empty delay line and a
+    /// stopped stem do not click.
+    replace: f32,
+    /// Brake still has the last sent stems to fade back (see [`needs_input`]).
+    armed: bool,
 }
 
 impl StemFx {
@@ -4880,6 +4890,8 @@ impl StemFx {
             tail: 0.0,
             tail_len: STEM_TAIL_SECONDS * sample_rate as f32,
             sample_rate: sample_rate as f32,
+            replace: 0.0,
+            armed: false,
         };
         fx.load(1);
         fx
@@ -4891,6 +4903,7 @@ impl StemFx {
             2 => Kind::Reverb,
             STEM_ROLL => Kind::Roll,
             STEM_TRANS => Kind::Gate,
+            STEM_BRAKE => Kind::Brake,
             _ => Kind::Echo,
         });
         self.clear();
@@ -4901,15 +4914,21 @@ impl StemFx {
         matches!(self.preset, STEM_ROLL | STEM_TRANS)
     }
 
+    fn brakes(&self) -> bool {
+        self.preset == STEM_BRAKE
+    }
+
     /// Silences the effect at once, tail and all (a new track).
     pub(crate) fn clear(&mut self) {
         self.inst.reset();
         self.tail = 0.0;
+        self.replace = 0.0;
+        self.armed = false;
     }
 
     /// Once per buffer: the chosen effect (`stem_fx`), the deck's beat
-    /// length in seconds, and how many beats Roll and Trans repeat or chop
-    /// (`stem_fx_beats`, 1/16 to 1).
+    /// length in seconds, and how many beats Roll, Trans and Brake repeat,
+    /// chop or stop (`stem_fx_beats`, 1/16 to 1).
     pub(crate) fn prepare(&mut self, preset: f64, beat_seconds: f64, beats: f64) {
         let preset = (preset.round() as usize).clamp(1, STEM_FX.len());
         if preset != self.preset {
@@ -4928,11 +4947,19 @@ impl StemFx {
             STEM_ROLL => [1.0 - beats_parameter(beats as f32, -4, 4), 0.0, 0.0, 0.0],
             // Fully shut between beats, open half of each.
             STEM_TRANS => [beats_parameter(beats as f32, -4, 4), 1.0, 0.5, 0.0],
+            STEM_BRAKE => [0.0; 4],
             // Half a beat, repeats fading over a couple of bars, a little
             // ping-pong, full send.
             _ => [beats_parameter(STEM_ECHO_BEATS, -4, 2), 0.72, 0.25, 1.0],
         };
         self.inst.prepare(&p, ctx);
+        if preset == STEM_BRAKE {
+            // Kind::Brake's parameter is 1–8 beats; stem Brake uses the
+            // beat count itself (the control's 1/16 to 1).
+            let seconds =
+                ((beats as f32) * beat_seconds as f32).clamp(0.05, 2.0 * ECHO_MAX_SECONDS - 0.2);
+            self.inst.brake.decel = 1.0 / (seconds * self.sample_rate);
+        }
     }
 
     /// How long a stem must have been sent before muting it is heard, in
@@ -4941,20 +4968,32 @@ impl StemFx {
     pub(crate) fn capture_seconds(&self, beat_seconds: f64) -> f64 {
         match self.preset {
             2 => 0.25,
-            STEM_ROLL | STEM_TRANS => 0.0,
+            STEM_ROLL | STEM_TRANS | STEM_BRAKE => 0.0,
             _ => STEM_ECHO_BEATS as f64 * beat_seconds,
         }
     }
 
     /// Whether the effect still has something to play.
     pub(crate) fn ringing(&self) -> bool {
-        self.tail > 0.0
+        self.tail > 0.0 || (self.brakes() && self.armed)
+    }
+
+    /// Brake fading back still needs the last sent stems as input so the
+    /// dry playhead is there to fade towards.
+    pub(crate) fn needs_input(&self) -> bool {
+        self.brakes() && self.armed
     }
 
     /// The effect alone for `x` sent in; `sending` while any stem is sent.
     #[inline]
     pub(crate) fn process(&mut self, x: [f32; 2], sending: bool) -> [f32; 2] {
+        let step = fade_step(self.sample_rate);
         if sending {
+            if self.brakes() && !self.armed {
+                self.inst.reset();
+                self.replace = 0.0;
+                self.armed = true;
+            }
             self.tail = self.tail_len;
         } else if self.replaces() {
             // Nothing to ring on: the stems are back as they were.
@@ -4962,6 +5001,12 @@ impl StemFx {
                 self.clear();
             }
             return [0.0; 2];
+        } else if self.brakes() && self.armed {
+            self.replace = fade(self.replace, 0.0, step);
+            if self.replace <= 0.0 {
+                self.clear();
+                return [0.0; 2];
+            }
         } else if self.tail <= 0.0 {
             return [0.0; 2];
         } else {
@@ -4974,10 +5019,18 @@ impl StemFx {
         }
         let y = self.inst.process(x);
         // Taking the sent stems out leaves Echo and Reverb's effect alone
-        // (the deck plays the dry stems on), and puts Roll and Trans in
-        // the dry stems' place. Fades over the last quarter of the tail, so cutting it is silent.
-        let fade = (self.tail / (0.25 * self.tail_len)).min(1.0);
-        [(y[0] - x[0]) * fade, (y[1] - x[1]) * fade]
+        // (the deck plays the dry stems on), and puts Roll, Trans and Brake
+        // in the dry stems' place. Echo/Reverb fade over the last quarter
+        // of the tail, so cutting it is silent.
+        let mix = if self.brakes() {
+            if sending {
+                self.replace = fade(self.replace, 1.0, step);
+            }
+            self.replace
+        } else {
+            (self.tail / (0.25 * self.tail_len)).min(1.0)
+        };
+        [(y[0] - x[0]) * mix, (y[1] - x[1]) * mix]
     }
 }
 

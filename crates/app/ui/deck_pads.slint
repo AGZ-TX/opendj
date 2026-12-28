@@ -165,18 +165,22 @@ export global StemPads {
     // stem effect set to Echo, muted, so the tail rings on.
     out property <int> vocal-echo: -3;
     out property <int> drum-echo: -4;
+    // Echo or vinyl-brake every non-vocal stem; vocals play on.
+    out property <int> instrumental-echo: -5;
+    out property <int> instrumental-brake: -6;
 }
 
 // A STEMS pad (see Pads.stem-pads). A stem's pad mutes it and is lit
 // while it plays; ACAPELLA plays the vocals alone and INSTRUMENTAL
 // everything but, a second press bringing every stem back. VOCAL ECHO and
-// DRUM ECHO echo that stem out (lit while it is out); a second press
-// brings it back dry.
+// DRUM ECHO echo that stem out (lit while it is out); INSTRUMENTAL ECHO
+// and INSTRUMENTAL BRAKER do the same to every non-vocal stem (a vinyl
+// stop for Braker). A second press brings those stems back dry.
 // STEMS FX switches the pads to echo out instead: a stem's pad sends it
-// into the deck's stem effect (Echo or Reverb, picked on right-click) and
-// mutes it, so its tail rings on; a second press brings it back dry.
-// The levels are on the mixer's knobs in stems mode. Right-click for
-// high-quality stems.
+// into the deck's stem effect (Echo, Reverb or Brake, picked on
+// right-click) and mutes it, so its tail rings on; a second press brings
+// it back dry. The levels are on the mixer's knobs in stems mode.
+// Right-click for high-quality stems.
 export component StemPad inherits PadFace {
     in property <int> deck;
     in property <DeckInfo> info;
@@ -207,41 +211,31 @@ export component StemPad inherits PadFace {
     property <bool> fx-mode: Controls.value(mode-index, Controls.tick) > 0;
     property <int> effect-index: Controls.resolve("[Channel" + (deck + 1) + "]", "stem_fx");
     property <int> effect: Controls.value(effect-index, Controls.tick);
-    property <string> effect-name: effect == 2 ? "REVERB" : "ECHO";
+    property <string> effect-name: effect == 2 ? "REVERB" : effect == 3 ? "ROLL" : effect == 4 ? "TRANS" : effect == 5 ? "BRAKE" : "ECHO";
+    property <int> acapella-index: Controls.resolve("[Channel" + (deck + 1) + "]", "acapella");
+    property <int> instrumental-index: Controls.resolve("[Channel" + (deck + 1) + "]", "instrumental");
+    property <int> vocal-echo-index: Controls.resolve("[Channel" + (deck + 1) + "]", "vocal_echo");
+    property <int> drum-echo-index: Controls.resolve("[Channel" + (deck + 1) + "]", "drum_echo");
+    property <int> instrumental-echo-index: Controls.resolve("[Channel" + (deck + 1) + "]", "instrumental_echo");
+    property <int> instrumental-brake-index: Controls.resolve("[Channel" + (deck + 1) + "]", "instrumental_brake");
     // This pad's stem has its effect on.
     property <bool> sent: stem == 1 ? Controls.value(f1, Controls.tick) > 0
         : stem == 2 ? Controls.value(f2, Controls.tick) > 0
         : stem == 3 ? Controls.value(f3, Controls.tick) > 0
         : stem == 4 ? Controls.value(f4, Controls.tick) > 0
         : stem == 5 ? Controls.value(f5, Controls.tick) > 0
-        : stem == StemPads.vocal-echo ? Controls.value(f4, Controls.tick) > 0
-        : stem == StemPads.drum-echo ? Controls.value(f1, Controls.tick) > 0 : false;
-    property <bool> others-on: on1 && on2 && on3 && on5;
-    property <bool> others-off: !on1 && !on2 && !on3 && (!on5 || count < 5);
+        : stem == StemPads.vocal-echo ? Controls.value(vocal-echo-index, Controls.tick) > 0
+        : stem == StemPads.drum-echo ? Controls.value(drum-echo-index, Controls.tick) > 0
+        : stem == StemPads.instrumental-echo ? Controls.value(instrumental-echo-index, Controls.tick) > 0
+        : stem == StemPads.instrumental-brake ? Controls.value(instrumental-brake-index, Controls.tick) > 0 : false;
     property <bool> available: stem > 0 ? count >= stem : count >= 4;
     property <bool> playing: !available ? false
         : stem == StemPads.fx ? fx-mode
         : stem == 1 ? on1 : stem == 2 ? on2 : stem == 3 ? on3 : stem == 4 ? on4 : stem == 5 ? on5
-        : stem == StemPads.acapella ? on4 && others-off
-        : stem == StemPads.instrumental ? !on4 && others-on
-        : stem == StemPads.vocal-echo || stem == StemPads.drum-echo ? sent : false;
-    function set-all(vocals: bool, rest: bool) {
-        Controls.set-value(m4, vocals ? 0 : 1);
-        Controls.set-value(m1, rest ? 0 : 1);
-        Controls.set-value(m2, rest ? 0 : 1);
-        Controls.set-value(m3, rest ? 0 : 1);
-        Controls.set-value(m5, rest ? 0 : 1);
-        clear-fx();
-    }
-    // Outside the Stems FX layer the pads cut and bring back stems dry
-    // (whatever still rings from an echo out rings on).
-    function clear-fx() {
-        Controls.set-value(f1, 0);
-        Controls.set-value(f2, 0);
-        Controls.set-value(f3, 0);
-        Controls.set-value(f4, 0);
-        Controls.set-value(f5, 0);
-    }
+        : stem == StemPads.acapella ? Controls.value(acapella-index, Controls.tick) > 0
+        : stem == StemPads.instrumental ? Controls.value(instrumental-index, Controls.tick) > 0
+        : stem == StemPads.vocal-echo || stem == StemPads.drum-echo
+            || stem == StemPads.instrumental-echo || stem == StemPads.instrumental-brake ? sent : false;
     // Echoes a stem out (into the stem effect and muted) or brings it back
     // dry. A stem already silent stays as it is when going out.
     function echo(mute: int, fx: int, on: bool, out: bool) {
@@ -254,14 +248,6 @@ export component StemPad inherits PadFace {
             Controls.set-value(mute, 0);
             Controls.set-value(fx, 0);
         }
-    }
-    // As set-all, echoing out what goes instead of cutting it.
-    function echo-all(vocals: bool, rest: bool) {
-        echo(m4, f4, on4, !vocals);
-        echo(m1, f1, on1, !rest);
-        echo(m2, f2, on2, !rest);
-        echo(m3, f3, on3, !rest);
-        echo(m5, f5, on5 && count >= 5, !rest);
     }
     lit: playing;
     off: !available;
@@ -304,28 +290,30 @@ export component StemPad inherits PadFace {
                 menu.show();
             } else if e.button == PointerEventButton.left && available && stem == StemPads.fx {
                 Controls.toggle(mode-index);
-            } else if e.button == PointerEventButton.left && available && (stem == StemPads.vocal-echo || stem == StemPads.drum-echo) {
-                if !sent {
-                    Controls.set-value(effect-index, 1);
-                }
-                if stem == StemPads.vocal-echo { echo(m4, f4, on4, !sent); }
-                else { echo(m1, f1, on1, !sent); }
+            } else if e.button == PointerEventButton.left && available && stem == StemPads.acapella {
+                Controls.toggle(acapella-index);
+            } else if e.button == PointerEventButton.left && available && stem == StemPads.instrumental {
+                Controls.toggle(instrumental-index);
+            } else if e.button == PointerEventButton.left && available && stem == StemPads.vocal-echo {
+                Controls.toggle(vocal-echo-index);
+            } else if e.button == PointerEventButton.left && available && stem == StemPads.drum-echo {
+                Controls.toggle(drum-echo-index);
+            } else if e.button == PointerEventButton.left && available && stem == StemPads.instrumental-echo {
+                Controls.toggle(instrumental-echo-index);
+            } else if e.button == PointerEventButton.left && available && stem == StemPads.instrumental-brake {
+                Controls.toggle(instrumental-brake-index);
             } else if e.button == PointerEventButton.left && available && fx-mode {
                 if stem == 1 { echo(m1, f1, on1, on1); }
                 else if stem == 2 { echo(m2, f2, on2, on2); }
                 else if stem == 3 { echo(m3, f3, on3, on3); }
                 else if stem == 4 { echo(m4, f4, on4, on4); }
                 else if stem == 5 { echo(m5, f5, on5, on5); }
-                else if stem == StemPads.acapella { echo-all(true, playing); }
-                else if stem == StemPads.instrumental { echo-all(playing, true); }
             } else if e.button == PointerEventButton.left && available {
                 if stem == 1 { Controls.toggle(m1); Controls.set-value(f1, 0); }
                 else if stem == 2 { Controls.toggle(m2); Controls.set-value(f2, 0); }
                 else if stem == 3 { Controls.toggle(m3); Controls.set-value(f3, 0); }
                 else if stem == 4 { Controls.toggle(m4); Controls.set-value(f4, 0); }
                 else if stem == 5 { Controls.toggle(m5); Controls.set-value(f5, 0); }
-                else if stem == StemPads.acapella { set-all(true, playing); }
-                else if stem == StemPads.instrumental { set-all(playing, true); }
             }
         }
     }
@@ -345,13 +333,18 @@ export component StemPad inherits PadFace {
             padding: 4px;
             if stem == StemPads.fx: PanelMenuItem {
                 text: "Echo";
-                current: root.effect != 2;
+                current: root.effect == 1;
                 picked => { Controls.set-value(root.effect-index, 1); }
             }
             if stem == StemPads.fx: PanelMenuItem {
                 text: "Reverb";
                 current: root.effect == 2;
                 picked => { Controls.set-value(root.effect-index, 2); }
+            }
+            if stem == StemPads.fx: PanelMenuItem {
+                text: "Brake";
+                current: root.effect == 5;
+                picked => { Controls.set-value(root.effect-index, 5); }
             }
             PanelMenuItem {
                 text: info.stem-hq ? @tr("High Quality Stems ✓")
@@ -604,36 +597,12 @@ export component LoopStepper inherits Rectangle {
 // track has stems.
 export component StemMixButtons inherits Rectangle {
     in property <int> deck;
-    property <string> base: "[Channel" + (deck + 1) + "_Stem";
     property <int> count: Controls.value(Controls.resolve("[Channel" + (deck + 1) + "]", "stem_count"), Controls.tick);
-    property <int> m1: Controls.resolve(base + "1]", "mute");
-    property <int> m2: Controls.resolve(base + "2]", "mute");
-    property <int> m3: Controls.resolve(base + "3]", "mute");
-    property <int> m4: Controls.resolve(base + "4]", "mute");
-    property <int> m5: Controls.resolve(base + "5]", "mute");
-    property <bool> on1: Controls.value(m1, Controls.tick) == 0;
-    property <bool> on2: Controls.value(m2, Controls.tick) == 0;
-    property <bool> on3: Controls.value(m3, Controls.tick) == 0;
-    property <bool> on4: Controls.value(m4, Controls.tick) == 0;
-    property <bool> on5: Controls.value(m5, Controls.tick) == 0 || count < 5;
+    property <int> acapella-index: Controls.resolve("[Channel" + (deck + 1) + "]", "acapella");
+    property <int> instrumental-index: Controls.resolve("[Channel" + (deck + 1) + "]", "instrumental");
     property <bool> available: count >= 4;
-    property <bool> acapella: available && on4 && !on1 && !on2 && !on3 && (!on5 || count < 5);
-    property <bool> instrumental: available && !on4 && on1 && on2 && on3 && on5;
-    property <string> fxbase: "[QuickEffectRack1_[Channel" + (deck + 1) + "_Stem";
-    // Vocals on or off, the rest the other way (or everything back on),
-    // dry, as the STEMS pads' set-all.
-    function set-all(vocals: bool, rest: bool) {
-        Controls.set-value(m4, vocals ? 0 : 1);
-        Controls.set-value(m1, rest ? 0 : 1);
-        Controls.set-value(m2, rest ? 0 : 1);
-        Controls.set-value(m3, rest ? 0 : 1);
-        Controls.set-value(m5, rest ? 0 : 1);
-        Controls.set-value(Controls.resolve(fxbase + "1]]", "enabled"), 0);
-        Controls.set-value(Controls.resolve(fxbase + "2]]", "enabled"), 0);
-        Controls.set-value(Controls.resolve(fxbase + "3]]", "enabled"), 0);
-        Controls.set-value(Controls.resolve(fxbase + "4]]", "enabled"), 0);
-        Controls.set-value(Controls.resolve(fxbase + "5]]", "enabled"), 0);
-    }
+    property <bool> acapella: available && Controls.value(acapella-index, Controls.tick) > 0;
+    property <bool> instrumental: available && Controls.value(instrumental-index, Controls.tick) > 0;
     // In the deck's flush bar: square, no box of its own.
     in property <bool> flat;
     width: flat ? 73px : 89px;
@@ -660,7 +629,7 @@ export component StemMixButtons inherits Rectangle {
                 mouse-cursor: root.available ? MouseCursor.pointer : MouseCursor.default;
                 clicked => {
                     if root.available {
-                        root.set-all(root.instrumental, true);
+                        Controls.toggle(instrumental-index);
                     }
                 }
             }
@@ -681,7 +650,7 @@ export component StemMixButtons inherits Rectangle {
                 mouse-cursor: root.available ? MouseCursor.pointer : MouseCursor.default;
                 clicked => {
                     if root.available {
-                        root.set-all(true, root.acapella);
+                        Controls.toggle(acapella-index);
                     }
                 }
             }
@@ -842,7 +811,8 @@ component PadPage inherits VerticalLayout {
     property <color> tint: Theme.deck-color(deck);
     // The STEMS pads: the four stems on top (stems 1 to 4 are drums,
     // bass, melody and vocals; see opendj_engine::stems::default_info),
-    // then Acapella, Instrumental and the two echo outs.
+    // then Acapella, Instrumental and the two echo outs, then Instrumental
+    // Echo, Instrumental Braker and Stems FX.
     property <[StemPadSpec]> stem-pads: [
         { stem: 4, text: @tr("Vocals"), tint: Theme.stem-vocal },
         { stem: 3, text: @tr("Melody"), tint: Theme.stem-instru },
@@ -852,6 +822,9 @@ component PadPage inherits VerticalLayout {
         { stem: -1, text: @tr("Instrumental"), tint: Theme.n-a9aaab },
         { stem: -3, text: "Vocal echo", tint: Theme.stem-vocal },
         { stem: -4, text: "Drum echo", tint: Theme.stem-kick },
+        { stem: -5, text: "Inst echo", tint: Theme.stem-instru },
+        { stem: -6, text: "Inst braker", tint: Theme.stem-instru },
+        { stem: -2, text: "Stems FX", tint: Theme.n-a9aaab },
     ];
     property <[PadEffect]> pad-fx: [
         { effect: 1, meta: 0.6, text: "Echo" },
@@ -1034,6 +1007,31 @@ component PadPage inherits VerticalLayout {
                         // The track's own color for a stem, else the default one.
                         tint: stem-pads[row * 4 + i].stem > 0 && stem-pads[row * 4 + i].stem <= info.stem-colors.length
                             ? info.stem-colors[stem-pads[row * 4 + i].stem - 1] : stem-pads[row * 4 + i].tint;
+                        horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; max-width: grid.cell-w; max-height: grid.cell;
+                    }
+                }
+                Rectangle { horizontal-stretch: 0.001; }
+            }
+            if page == 4: HorizontalLayout {
+                spacing: 0px;
+                vertical-stretch: 1;
+                min-height: 24px;
+                Rectangle { horizontal-stretch: 0.001; }
+                HorizontalLayout {
+                    spacing: grid.gap;
+                    horizontal-stretch: 1;
+                    for i in 3: StemPad {
+                        flush: root.flush;
+                        deck: deck;
+                        info: info;
+                        stem: stem-pads[8 + i].stem;
+                        text: stem-pads[8 + i].text;
+                        show-quality: false;
+                        tint: stem-pads[8 + i].tint;
+                        horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; max-width: grid.cell-w; max-height: grid.cell;
+                    }
+                    // Keeps the three pads the same width as the rows above.
+                    Rectangle {
                         horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; max-width: grid.cell-w; max-height: grid.cell;
                     }
                 }

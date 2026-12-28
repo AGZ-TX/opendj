@@ -993,6 +993,7 @@ impl Engine {
             stem_send: [0.0; MAX_STEMS],
             stem_fed: [0.0; MAX_STEMS],
             stem_muted: [false; MAX_STEMS],
+            stem_pad_seen: [0; 6],
             stem_shifter: KeyShifter::new(sample_rate),
             stem_shifted: vec![[0.0; 2]; 4096],
             lanes: (0..LANES).map(|_| StemLane::new(sample_rate)).collect(),
@@ -1301,6 +1302,20 @@ impl Engine {
                             s.volume.set(1.0);
                         }
                     }
+                    d.c.acapella.set_bool(false);
+                    d.c.instrumental.set_bool(false);
+                    d.c.vocal_echo.set_bool(false);
+                    d.c.drum_echo.set_bool(false);
+                    d.c.instrumental_echo.set_bool(false);
+                    d.c.instrumental_brake.set_bool(false);
+                    d.stem_pad_seen = [
+                        d.c.acapella.version(),
+                        d.c.instrumental.version(),
+                        d.c.vocal_echo.version(),
+                        d.c.drum_echo.version(),
+                        d.c.instrumental_echo.version(),
+                        d.c.instrumental_brake.version(),
+                    ];
                     d.stem_fx.clear();
                     d.stem_send = [0.0; MAX_STEMS];
                     d.stem_fed = [0.0; MAX_STEMS];
@@ -2691,6 +2706,9 @@ impl Engine {
             /// What each stem sends into the stem effect at the start and
             /// end, while any does.
             stem_send: Option<([f32; MAX_STEMS], [f32; MAX_STEMS])>,
+            /// A stem's quick effect is on this buffer (not only held for
+            /// Brake's fade back: that still fills `stem_send`).
+            stem_fx_sending: bool,
             /// The stem effect plays this buffer (sent to, or ringing on).
             stem_fx: bool,
             /// Each stem lane's gains at the start and end, while it plays
@@ -2830,6 +2848,7 @@ impl Engine {
                 .prepare(d.c.stem_fx.get(), beat, d.c.stem_fx_beats.get());
             let capture = d.stem_fx.capture_seconds(beat);
             let mut send_to = [0.0f32; MAX_STEMS];
+            let mut sending_now = false;
             let stem_gains = stems.map(|s| {
                 // Separated drums play as kick (stem 1) and hi-hats (stem
                 // 5), but stem 1 is Drums to the pads, the Stems bar and
@@ -2854,6 +2873,9 @@ impl Engine {
                     if fx && gain > 0.0 {
                         d.stem_fed[k] += dt;
                         send_to[k] = gain;
+                        sending_now = true;
+                    } else if d.stem_fx.needs_input() {
+                        send_to[k] = d.stem_send[k];
                     }
                     gain
                 });
@@ -3037,6 +3059,7 @@ impl Engine {
                 stems: stem_gains,
                 stem_upgrade: upgrade,
                 stem_send,
+                stem_fx_sending: sending_now,
                 stem_fx: stem_send.is_some() || d.stem_fx.ringing(),
                 lanes,
                 shifted: shifting && d.audio.is_some(),
@@ -3402,7 +3425,7 @@ impl Engine {
                     }
                 }
                 if p.stem_fx {
-                    let wet = d.stem_fx.process(send, p.stem_send.is_some() && p.moving);
+                    let wet = d.stem_fx.process(send, p.stem_fx_sending && p.moving);
                     s[0] += wet[0];
                     s[1] += wet[1];
                 }

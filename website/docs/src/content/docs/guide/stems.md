@@ -39,6 +39,7 @@ Open the **STEMS** pad page (right-click a pad tab to put it there):
 | Vocals | Melody | Bass | Drums |
 |---|---|---|---|
 | **Acapella** | **Instrumental** | **Vocal Echo** | **Drum Echo** |
+| **Inst Echo** | **Inst Braker** | **Stems FX** | |
 
 - **Vocals**, **Melody**, **Bass** and **Drums** mute and unmute their
   stem. A pad is lit while its stem plays. Muting all four silences the
@@ -48,6 +49,12 @@ Open the **STEMS** pad page (right-click a pad tab to put it there):
   stem.
 - **Vocal Echo** and **Drum Echo** echo that stem out (see below); press
   again to bring it back dry.
+- **Inst Echo** echoes every non-vocal stem out (drums, including split
+  kick and hi-hats, bass and melody) while the vocals play on.
+- **Inst Braker** vinyl-stops those same stems while the vocals play on;
+  press again to fade them back.
+- **Stems FX** switches the stem pads to echo out (see below). Right-click
+  it to pick Echo, Reverb or Brake.
 
 The mixer's knobs in stems mode (the **EQ** menu above the mixer) also set how
 loud each stem is.
@@ -69,13 +76,21 @@ the stem back (any echo still ringing fades out by itself). The echo is half
 a beat, at the track's tempo, and the stem keeps playing for half a beat
 after the press, so the echo has something to repeat.
 
+**Inst Echo** does the same for every stem except the vocals. **Inst Braker**
+sends those stems into a vinyl brake instead (`[ChannelN],stem_fx` 5),
+timed by `[ChannelN],stem_fx_beats`: they slow to a stop while the vocals
+play on, and letting go fades them back to the dry playhead.
+
 On the DDJ-FLX4, pad 7 of the stems pads switches them all to echo out:
 each stem's pad then echoes its stem out, **Instrumental** echoes out the
 vocals and **Acapella** everything but the vocals.
 
 Controllers can also use Mixxx's
-`[QuickEffectRack1_[ChannelN_StemM]],enabled` to send a stem into the echo,
-`[ChannelN],stem_fx` (1 Echo, 2 Reverb) and `[ChannelN],stem_fx_mode`.
+`[QuickEffectRack1_[ChannelN_StemM]],enabled` to send a stem into the effect,
+`[ChannelN],stem_fx` (1 Echo, 2 Reverb, 3 Roll, 4 Trans, 5 Brake),
+`[ChannelN],stem_fx_mode`, and the pad toggles `[ChannelN],acapella`,
+`instrumental`, `vocal_echo`, `drum_echo`, `instrumental_echo` and
+`instrumental_brake`.
 
 ## High quality stems
 

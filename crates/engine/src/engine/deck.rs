@@ -190,6 +190,9 @@ pub(super) struct Deck {
     /// [`StemFx::capture_seconds`]).
     pub(super) stem_fed: [f64; MAX_STEMS],
     pub(super) stem_muted: [bool; MAX_STEMS],
+    /// Versions of the STEMS pad toggles last applied, so a write-back of
+    /// their lights is not taken as a press.
+    pub(super) stem_pad_seen: [u32; 6],
     /// The send through its own time-stretcher while the deck is key-locked
     /// or shifted, and this buffer's audio from it.
     pub(super) stem_shifter: KeyShifter,
@@ -1072,6 +1075,261 @@ impl Deck {
             .file_key
             .set(self.file_key.map_or(0.0, Key::mixxx_number));
         self.c.key.set(key.map_or(0.0, Key::mixxx_number));
+        self.apply_stem_pads();
+    }
+
+    /// Vocals in NI stem order (0 drums, 1 bass, 2 other, 3 vocals, 4 hi-hat).
+    const VOCAL_STEM: usize = 3;
+
+    fn stem_n(&self) -> usize {
+        self.audio
+            .as_ref()
+            .and_then(|a| a.stems())
+            .map(|s| s.count())
+            .unwrap_or(0)
+    }
+
+    fn stem_on(&self, k: usize) -> bool {
+        k >= self.stem_n() || !self.c.stems[k].mute.get_bool()
+    }
+
+    fn acapella_now(&self) -> bool {
+        let n = self.stem_n();
+        n >= 4
+            && self.stem_on(Self::VOCAL_STEM)
+            && (0..n).all(|k| k == Self::VOCAL_STEM || !self.stem_on(k))
+    }
+
+    fn instrumental_now(&self) -> bool {
+        let n = self.stem_n();
+        n >= 4
+            && !self.stem_on(Self::VOCAL_STEM)
+            && (0..n).all(|k| k == Self::VOCAL_STEM || self.stem_on(k))
+    }
+
+    fn stem_fx_on(&self, k: usize) -> bool {
+        k < self.stem_n() && self.c.stems[k].fx.get_bool()
+    }
+
+    fn pad_fx(&self) -> usize {
+        self.c.stem_fx.get().round() as usize
+    }
+
+    /// Drums, bass and other (the instrumental) are in the stem effect.
+    fn instrumental_sent(&self) -> bool {
+        self.stem_fx_on(0) && self.stem_fx_on(1) && self.stem_fx_on(2)
+    }
+
+    fn vocal_echo_now(&self) -> bool {
+        self.stem_fx_on(Self::VOCAL_STEM) && self.pad_fx() == 1 && !self.instrumental_sent()
+    }
+
+    fn drum_echo_now(&self) -> bool {
+        self.stem_fx_on(0) && self.pad_fx() == 1 && !self.stem_fx_on(1) && !self.stem_fx_on(2)
+    }
+
+    fn instrumental_echo_now(&self) -> bool {
+        self.stem_n() >= 4
+            && self.pad_fx() == 1
+            && !self.stem_fx_on(Self::VOCAL_STEM)
+            && self.instrumental_sent()
+    }
+
+    fn instrumental_brake_now(&self) -> bool {
+        self.stem_n() >= 4
+            && self.pad_fx() == crate::effects::STEM_BRAKE
+            && !self.stem_fx_on(Self::VOCAL_STEM)
+            && self.instrumental_sent()
+    }
+
+    fn set_stems_dry(&mut self, vocals: bool, rest: bool) {
+        let n = self.stem_n();
+        for (k, c) in self.c.stems.iter().enumerate() {
+            let on = if k == Self::VOCAL_STEM { vocals } else { rest };
+            if k < n {
+                c.mute.set_bool(!on);
+            }
+            c.fx.set_bool(false);
+        }
+    }
+
+    fn echo_stems(&mut self, vocals: bool, rest: bool) {
+        self.c.stem_fx.set(1.0);
+        let n = self.stem_n();
+        for (k, c) in self.c.stems.iter().enumerate() {
+            if k >= n {
+                c.fx.set_bool(false);
+                continue;
+            }
+            let keep = if k == Self::VOCAL_STEM { vocals } else { rest };
+            if keep {
+                c.mute.set_bool(false);
+                c.fx.set_bool(false);
+            } else if !c.mute.get_bool() {
+                c.fx.set_bool(true);
+                c.mute.set_bool(true);
+            }
+        }
+    }
+
+    /// Echoes the drums out (kick and split hi-hats) and brings every other
+    /// stem back dry, so Drum Echo stays off Instrumental Echo.
+    fn echo_drums(&mut self, out: bool) {
+        self.c.stem_fx.set(1.0);
+        let n = self.stem_n();
+        for (k, c) in self.c.stems.iter().enumerate() {
+            if k >= n {
+                c.fx.set_bool(false);
+                continue;
+            }
+            let drums = k == 0 || k == HIHAT_STEM;
+            if drums {
+                if out {
+                    if !c.mute.get_bool() {
+                        c.fx.set_bool(true);
+                        c.mute.set_bool(true);
+                    }
+                } else if c.fx.get_bool() {
+                    c.mute.set_bool(false);
+                    c.fx.set_bool(false);
+                }
+            } else if c.fx.get_bool() {
+                c.mute.set_bool(false);
+                c.fx.set_bool(false);
+            }
+        }
+    }
+
+    fn brake_instrumental(&mut self, on: bool) {
+        let n = self.stem_n();
+        if on {
+            self.c.stem_fx.set(crate::effects::STEM_BRAKE as f64);
+        }
+        for (k, c) in self.c.stems.iter().enumerate() {
+            let instrumental = k != Self::VOCAL_STEM && k < n;
+            if on && instrumental {
+                c.mute.set_bool(false);
+                c.fx.set_bool(true);
+            } else if on && k == Self::VOCAL_STEM {
+                c.mute.set_bool(false);
+                c.fx.set_bool(false);
+            } else if !on && instrumental {
+                c.fx.set_bool(false);
+            }
+        }
+    }
+
+    fn pad_changed(&mut self, i: usize, c: &ControlHandle) -> Option<bool> {
+        let v = c.version();
+        if v == self.stem_pad_seen[i] {
+            return None;
+        }
+        self.stem_pad_seen[i] = v;
+        Some(c.get_bool())
+    }
+
+    /// Applies Acapella, Instrumental and the four Stems Pad FX toggles.
+    pub(super) fn apply_stem_pads(&mut self) {
+        if self.stem_n() < 4 {
+            return;
+        }
+        let echo = self.c.stem_fx_mode.get_bool();
+        if let Some(on) = self.pad_changed(0, &self.c.acapella.clone()) {
+            if echo {
+                if on {
+                    if self.instrumental_echo_now() {
+                        self.echo_stems(true, true);
+                    } else {
+                        self.echo_stems(true, false);
+                    }
+                } else if self.instrumental_echo_now() {
+                    self.echo_stems(true, true);
+                }
+            } else if on {
+                if self.acapella_now() {
+                    self.set_stems_dry(true, true);
+                } else {
+                    self.set_stems_dry(true, false);
+                }
+            } else if self.acapella_now() {
+                self.set_stems_dry(true, true);
+            }
+        }
+        if let Some(on) = self.pad_changed(1, &self.c.instrumental.clone()) {
+            if echo {
+                if on {
+                    if self.vocal_echo_now() {
+                        self.echo_stems(true, true);
+                    } else {
+                        self.echo_stems(false, true);
+                    }
+                } else if self.vocal_echo_now() {
+                    self.echo_stems(true, true);
+                }
+            } else if on {
+                if self.instrumental_now() {
+                    self.set_stems_dry(true, true);
+                } else {
+                    self.set_stems_dry(false, true);
+                }
+            } else if self.instrumental_now() {
+                self.set_stems_dry(true, true);
+            }
+        }
+        if let Some(on) = self.pad_changed(2, &self.c.vocal_echo.clone()) {
+            if on {
+                if self.vocal_echo_now() {
+                    self.echo_stems(true, true);
+                } else {
+                    self.echo_stems(false, true);
+                }
+            } else if self.vocal_echo_now() {
+                self.echo_stems(true, true);
+            }
+        }
+        if let Some(on) = self.pad_changed(3, &self.c.drum_echo.clone()) {
+            if on {
+                self.echo_drums(!self.drum_echo_now());
+            } else if self.drum_echo_now() {
+                self.echo_drums(false);
+            }
+        }
+        if let Some(on) = self.pad_changed(4, &self.c.instrumental_echo.clone()) {
+            if on {
+                if self.instrumental_echo_now() {
+                    self.echo_stems(true, true);
+                } else {
+                    self.echo_stems(true, false);
+                }
+            } else if self.instrumental_echo_now() {
+                self.echo_stems(true, true);
+            }
+        }
+        if let Some(on) = self.pad_changed(5, &self.c.instrumental_brake.clone()) {
+            if on {
+                self.brake_instrumental(!self.instrumental_brake_now());
+            } else {
+                self.brake_instrumental(false);
+            }
+        }
+        self.c.acapella.set_bool(self.acapella_now());
+        self.c.instrumental.set_bool(self.instrumental_now());
+        self.c.vocal_echo.set_bool(self.vocal_echo_now());
+        self.c.drum_echo.set_bool(self.drum_echo_now());
+        self.c
+            .instrumental_echo
+            .set_bool(self.instrumental_echo_now());
+        self.c
+            .instrumental_brake
+            .set_bool(self.instrumental_brake_now());
+        self.stem_pad_seen = [
+            self.c.acapella.version(),
+            self.c.instrumental.version(),
+            self.c.vocal_echo.version(),
+            self.c.drum_echo.version(),
+            self.c.instrumental_echo.version(),
+            self.c.instrumental_brake.version(),
+        ];
     }
 
     /// The slicer's section length in beats (`slicer_beats`: 4 or 8) and

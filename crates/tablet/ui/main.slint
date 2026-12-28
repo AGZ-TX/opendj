@@ -239,7 +239,8 @@ component PadBlock inherits Rectangle {
         { effect: 1, meta: 1.0, text: "Echo max" },
     ];
     // The desktop's Stems page: the four stems, then Acapella,
-    // Instrumental and the two echo outs.
+    // Instrumental and the two echo outs, then Instrumental Echo,
+    // Instrumental Braker and Stems FX.
     property <[StemPadSpec]> stem-pads: [
         { stem: 4, text: "Vocals", tint: Theme.stem-vocal },
         { stem: 3, text: "Melody", tint: Theme.stem-instru },
@@ -249,6 +250,9 @@ component PadBlock inherits Rectangle {
         { stem: -1, text: "Instrumental", tint: Theme.n-a9aaab },
         { stem: -3, text: "Vocal echo", tint: Theme.stem-vocal },
         { stem: -4, text: "Drum echo", tint: Theme.stem-kick },
+        { stem: -5, text: "Inst echo", tint: Theme.stem-instru },
+        { stem: -6, text: "Inst braker", tint: Theme.stem-instru },
+        { stem: -2, text: "Stems FX", tint: Theme.n-a9aaab },
     ];
     in property <DeckInfo> info;
     callback make-hq();
@@ -402,6 +406,22 @@ component PadBlock inherits Rectangle {
                         tint: root.tint;
                     }
                 }
+            }
+            if root.tab == 5: HorizontalLayout {
+                spacing: 1px;
+                vertical-stretch: 1;
+                padding-top: 1px;
+                for i in 3: StemPad {
+                    horizontal-stretch: 1;
+                    flush: true;
+                    deck: root.deck;
+                    info: root.info;
+                    stem: root.stem-pads[8 + i].stem;
+                    text: root.stem-pads[8 + i].text;
+                    show-quality: false;
+                    tint: root.stem-pads[8 + i].tint;
+                }
+                Rectangle { horizontal-stretch: 1; }
             }
         }
         if !root.mirrored: VerticalLayout {
