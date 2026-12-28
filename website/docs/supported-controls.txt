@@ -235,6 +235,7 @@
 [Channel1],VuMeter
 [Channel1],VuMeterL
 [Channel1],VuMeterR
+[Channel1],acapella
 [Channel1],beat_active
 [Channel1],beat_position
 [Channel1],beatjump
@@ -338,6 +339,7 @@
 [Channel1],cue_mode
 [Channel1],cue_play
 [Channel1],cue_point
+[Channel1],drum_echo
 [Channel1],duration
 [Channel1],eject
 [Channel1],end
@@ -498,6 +500,9 @@
 [Channel1],hotcue_focus
 [Channel1],hotcue_mode
 [Channel1],hotcue_page
+[Channel1],instrumental
+[Channel1],instrumental_brake
+[Channel1],instrumental_echo
 [Channel1],jog
 [Channel1],jog_bend
 [Channel1],jog_scratch
@@ -637,6 +642,7 @@
 [Channel1],vinylcontrol_enabled
 [Channel1],vinylcontrol_mode
 [Channel1],vinylcontrol_status
+[Channel1],vocal_echo
 [Channel1],volume
 [Channel1],vu_meter
 [Channel1],vu_meter_left
@@ -667,6 +673,7 @@
 [Channel2],VuMeter
 [Channel2],VuMeterL
 [Channel2],VuMeterR
+[Channel2],acapella
 [Channel2],beat_active
 [Channel2],beat_position
 [Channel2],beatjump
@@ -770,6 +777,7 @@
 [Channel2],cue_mode
 [Channel2],cue_play
 [Channel2],cue_point
+[Channel2],drum_echo
 [Channel2],duration
 [Channel2],eject
 [Channel2],end
@@ -930,6 +938,9 @@
 [Channel2],hotcue_focus
 [Channel2],hotcue_mode
 [Channel2],hotcue_page
+[Channel2],instrumental
+[Channel2],instrumental_brake
+[Channel2],instrumental_echo
 [Channel2],jog
 [Channel2],jog_bend
 [Channel2],jog_scratch
@@ -1069,6 +1080,7 @@
 [Channel2],vinylcontrol_enabled
 [Channel2],vinylcontrol_mode
 [Channel2],vinylcontrol_status
+[Channel2],vocal_echo
 [Channel2],volume
 [Channel2],vu_meter
 [Channel2],vu_meter_left
@@ -1099,6 +1111,7 @@
 [Channel3],VuMeter
 [Channel3],VuMeterL
 [Channel3],VuMeterR
+[Channel3],acapella
 [Channel3],beat_active
 [Channel3],beat_position
 [Channel3],beatjump
@@ -1202,6 +1215,7 @@
 [Channel3],cue_mode
 [Channel3],cue_play
 [Channel3],cue_point
+[Channel3],drum_echo
 [Channel3],duration
 [Channel3],eject
 [Channel3],end
@@ -1362,6 +1376,9 @@
 [Channel3],hotcue_focus
 [Channel3],hotcue_mode
 [Channel3],hotcue_page
+[Channel3],instrumental
+[Channel3],instrumental_brake
+[Channel3],instrumental_echo
 [Channel3],jog
 [Channel3],jog_bend
 [Channel3],jog_scratch
@@ -1501,6 +1518,7 @@
 [Channel3],vinylcontrol_enabled
 [Channel3],vinylcontrol_mode
 [Channel3],vinylcontrol_status
+[Channel3],vocal_echo
 [Channel3],volume
 [Channel3],vu_meter
 [Channel3],vu_meter_left
@@ -1531,6 +1549,7 @@
 [Channel4],VuMeter
 [Channel4],VuMeterL
 [Channel4],VuMeterR
+[Channel4],acapella
 [Channel4],beat_active
 [Channel4],beat_position
 [Channel4],beatjump
@@ -1634,6 +1653,7 @@
 [Channel4],cue_mode
 [Channel4],cue_play
 [Channel4],cue_point
+[Channel4],drum_echo
 [Channel4],duration
 [Channel4],eject
 [Channel4],end
@@ -1794,6 +1814,9 @@
 [Channel4],hotcue_focus
 [Channel4],hotcue_mode
 [Channel4],hotcue_page
+[Channel4],instrumental
+[Channel4],instrumental_brake
+[Channel4],instrumental_echo
 [Channel4],jog
 [Channel4],jog_bend
 [Channel4],jog_scratch
@@ -1933,6 +1956,7 @@
 [Channel4],vinylcontrol_enabled
 [Channel4],vinylcontrol_mode
 [Channel4],vinylcontrol_status
+[Channel4],vocal_echo
 [Channel4],volume
 [Channel4],vu_meter
 [Channel4],vu_meter_left

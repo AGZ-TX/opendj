@@ -651,6 +651,251 @@ fn stem_roll_repeats_in_place_of_the_stem() {
     assert!(!engine.decks[0].stem_fx.ringing());
 }
 
+fn rms(x: &[f32]) -> f32 {
+    (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt()
+}
+
+fn step(x: &[f32]) -> f32 {
+    x.windows(2).fold(0f32, |m, w| m.max((w[1] - w[0]).abs()))
+}
+
+/// Four NI-order stems, each a tone (drums, bass, other, vocals).
+fn four_stem_tones(seconds: f64) -> Arc<Track> {
+    stem_tone_track(seconds, false)
+}
+
+/// Kick, bass, other, vocals and hi-hats, as `split_drums` makes them.
+fn five_stem_tones(seconds: f64) -> Arc<Track> {
+    stem_tone_track(seconds, true)
+}
+
+fn stem_tone_track(seconds: f64, split: bool) -> Arc<Track> {
+    let mut t = (*short_track(120.0, seconds)).clone();
+    let n = (SR * seconds) as usize;
+    let tone = |hz: f64, i: usize| (std::f64::consts::TAU * hz * i as f64 / SR).sin() as f32 * 0.3;
+    let audio = Audio::from_frames(SR as u32, vec![[0.0; 2]; n]);
+    let frames: Vec<_> = (0..n)
+        .map(|i| {
+            [
+                [tone(220.0, i); 2],
+                [tone(330.0, i); 2],
+                [tone(440.0, i); 2],
+                [tone(550.0, i); 2],
+                // A 4-stem NI file has no hi-hat stream; only split drums fill it.
+                if split { [tone(660.0, i); 2] } else { [0.0; 2] },
+            ]
+        })
+        .collect();
+    let mut info = crate::stems::default_info();
+    if split {
+        assert!(crate::stems::split_drums(&mut info));
+    }
+    let stems = crate::stems::Stems::from_frames(info, SR as u32, &frames);
+    assert!(audio.set_stems(stems));
+    t.audio = Some(Arc::new(audio));
+    Arc::new(t)
+}
+
+fn left(engine: &mut Engine, seconds: f64) -> Vec<f32> {
+    record(engine, seconds).into_iter().step_by(2).collect()
+}
+
+#[test]
+fn acapella_and_instrumental_toggles() {
+    let (reg, mut engine, mut input) = setup();
+    load(&mut input, 0, four_stem_tones(4.0));
+    run(&mut engine, 0.02);
+    let mute = |s: usize| {
+        reg.get(&format!("[Channel1_Stem{s}]"), "mute")
+            .unwrap()
+            .get_bool()
+    };
+    let mut set = |k: &str, on: bool| {
+        reg.get("[Channel1]", k).unwrap().set_bool(on);
+        run(&mut engine, 0.02);
+    };
+    set("acapella", true);
+    assert!(!mute(4), "vocals play");
+    for s in [1, 2, 3] {
+        assert!(mute(s), "stem {s} muted");
+    }
+    assert!(reg.get("[Channel1]", "acapella").unwrap().get_bool());
+    set("acapella", false);
+    for s in 1..=4 {
+        assert!(!mute(s), "stem {s} back");
+    }
+    set("instrumental", true);
+    assert!(mute(4), "vocals muted");
+    for s in [1, 2, 3] {
+        assert!(!mute(s), "stem {s} plays");
+    }
+    assert!(reg.get("[Channel1]", "instrumental").unwrap().get_bool());
+    set("instrumental", false);
+    for s in 1..=4 {
+        assert!(!mute(s), "stem {s} back");
+    }
+}
+
+#[test]
+fn vocal_echo_and_drum_echo_toggles() {
+    let (reg, mut engine, mut input) = setup();
+    load(&mut input, 0, four_stem_tones(4.0));
+    run(&mut engine, 0.02);
+    let mute = |s: usize| {
+        reg.get(&format!("[Channel1_Stem{s}]"), "mute")
+            .unwrap()
+            .get_bool()
+    };
+    let fx = |s: usize| {
+        reg.get(&format!("[QuickEffectRack1_[Channel1_Stem{s}]]"), "enabled")
+            .unwrap()
+            .get_bool()
+    };
+    let mut set = |k: &str, on: bool| {
+        reg.get("[Channel1]", k).unwrap().set_bool(on);
+        run(&mut engine, 0.02);
+    };
+    set("vocal_echo", true);
+    assert!(mute(4) && fx(4), "vocals echo out");
+    for s in [1, 2, 3] {
+        assert!(!mute(s) && !fx(s), "stem {s} stays dry");
+    }
+    assert_eq!(reg.get("[Channel1]", "stem_fx").unwrap().get(), 1.0);
+    set("vocal_echo", false);
+    assert!(!mute(4) && !fx(4), "vocals back");
+    set("drum_echo", true);
+    assert!(mute(1) && fx(1), "drums echo out");
+    for s in [2, 3, 4] {
+        assert!(!fx(s), "stem {s} not in the echo");
+    }
+    set("drum_echo", false);
+    assert!(!mute(1) && !fx(1), "drums back");
+}
+
+#[test]
+fn stem_fx_brake_stops_sent_stems() {
+    let (reg, mut engine, mut input) = setup();
+    load(&mut input, 0, drums_and_vocal_track());
+    run(&mut engine, 0.02);
+    reg.get("[Channel1]", "stem_fx").unwrap().set(5.0);
+    reg.get("[Channel1]", "stem_fx_beats").unwrap().set(0.5);
+    reg.get("[Channel1]", "play").unwrap().set_bool(true);
+    record(&mut engine, 0.4);
+    // Drums into Brake; vocals stay dry.
+    reg.get("[QuickEffectRack1_[Channel1_Stem1]]", "enabled")
+        .unwrap()
+        .set_bool(true);
+    let braked = left(&mut engine, 1.2);
+    assert!(step(&braked) < 0.08, "a click: {}", step(&braked));
+    let early = rms(&braked[..(SR * 0.1) as usize]);
+    let late = rms(&braked[(SR * 1.0) as usize..]);
+    assert!(early > 0.2, "still playing at the start: {early}");
+    // Vocals (330 Hz) stay; drums have stopped, so about one tone of two.
+    assert!(
+        late > 0.1 && late < early * 0.85,
+        "drums stopped, vocals on: early {early} late {late}"
+    );
+    reg.get("[QuickEffectRack1_[Channel1_Stem1]]", "enabled")
+        .unwrap()
+        .set_bool(false);
+    let after = left(&mut engine, 0.3);
+    assert!(step(&after) < 0.08, "resume click: {}", step(&after));
+    assert!(
+        rms(&after[(after.len() / 2)..]) > 0.2,
+        "stems are back after the brake"
+    );
+}
+
+fn instrumental_pad_fx(split: bool, brake: bool) {
+    let (reg, mut engine, mut input) = setup();
+    load(
+        &mut input,
+        0,
+        if split {
+            five_stem_tones(8.0)
+        } else {
+            four_stem_tones(8.0)
+        },
+    );
+    run(&mut engine, 0.02);
+    if brake {
+        reg.get("[Channel1]", "stem_fx_beats").unwrap().set(0.5);
+    }
+    reg.get("[Channel1]", "play").unwrap().set_bool(true);
+    record(&mut engine, 0.4);
+    let key = if brake {
+        "instrumental_brake"
+    } else {
+        "instrumental_echo"
+    };
+    reg.get("[Channel1]", key).unwrap().set_bool(true);
+    let out = left(&mut engine, 2.0);
+    assert!(step(&out) < 0.12, "a click: {}", step(&out));
+    let mute = |s: usize| {
+        reg.get(&format!("[Channel1_Stem{s}]"), "mute")
+            .unwrap()
+            .get_bool()
+    };
+    let fx = |s: usize| {
+        reg.get(&format!("[QuickEffectRack1_[Channel1_Stem{s}]]"), "enabled")
+            .unwrap()
+            .get_bool()
+    };
+    assert!(!mute(4), "vocals play");
+    assert!(!fx(4), "vocals stay dry");
+    if brake {
+        assert_eq!(reg.get("[Channel1]", "stem_fx").unwrap().get(), 5.0);
+        for s in [1, 2, 3] {
+            assert!(fx(s), "stem {s} brakes");
+            assert!(!mute(s), "stem {s} is not cut");
+        }
+        if split {
+            assert!(fx(5), "hi-hats brake with the drums");
+        }
+        let late = rms(&out[(SR * 1.5) as usize..]);
+        let early = rms(&out[..(SR * 0.15) as usize]);
+        assert!(
+            late < early * 0.7,
+            "instrumental has stopped: early {early} late {late}"
+        );
+        assert!(late > 0.05, "vocals still there: {late}");
+    } else {
+        assert_eq!(reg.get("[Channel1]", "stem_fx").unwrap().get(), 1.0);
+        for s in [1, 2, 3] {
+            assert!(fx(s), "stem {s} echoes");
+            assert!(mute(s), "stem {s} is out");
+        }
+        if split {
+            assert!(fx(5) || mute(5), "hi-hats go with the drums");
+        }
+        let tail = rms(&out[(SR * 0.4) as usize..(SR * 0.9) as usize]);
+        assert!(tail > 0.08, "the echo rings on: {tail}");
+    }
+    reg.get("[Channel1]", key).unwrap().set_bool(false);
+    run(&mut engine, 0.05);
+    assert!(!reg.get("[Channel1]", key).unwrap().get_bool());
+}
+
+#[test]
+fn instrumental_echo_on_four_stems() {
+    instrumental_pad_fx(false, false);
+}
+
+#[test]
+fn instrumental_echo_on_split_drums() {
+    instrumental_pad_fx(true, false);
+}
+
+#[test]
+fn instrumental_braker_on_four_stems() {
+    instrumental_pad_fx(false, true);
+}
+
+#[test]
+fn instrumental_braker_on_split_drums() {
+    instrumental_pad_fx(true, true);
+}
+
 #[test]
 fn high_quality_stems_take_over_without_a_click() {
     // The stems made on load hold the whole tone in stem 1; the better
