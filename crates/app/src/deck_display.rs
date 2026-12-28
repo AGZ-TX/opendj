@@ -44,6 +44,9 @@ pub(crate) fn fmt_seconds(seconds: f64, round_up: bool) -> String {
 /// Handles to the controls the deck displays and waveforms read every frame.
 pub(crate) struct DeckHandles {
     pub(crate) play: ControlHandle,
+    pub(crate) volume: ControlHandle,
+    pub(crate) orientation: ControlHandle,
+    pub(crate) vu: ControlHandle,
     /// The input played instead of a track (0 for none), and whether the
     /// deck is a Groove Box: either way it plays live.
     pub(crate) live_input: ControlHandle,
@@ -107,6 +110,10 @@ pub(crate) fn kept<T: Clone + PartialEq + 'static>(
 pub(crate) struct Decks([DeckHandles; NUM_DECKS]);
 
 impl Decks {
+    pub(crate) fn get(&self, deck: usize) -> &DeckHandles {
+        &self.0[deck]
+    }
+
     pub(crate) fn new(reg: &ControlRegistry) -> Self {
         Self(std::array::from_fn(|d| {
             let g = deck_group(d);
@@ -121,6 +128,9 @@ impl Decks {
             };
             DeckHandles {
                 play: c("play"),
+                volume: c("volume"),
+                orientation: c("orientation"),
+                vu: c("VuMeter"),
                 live_input: c("live_input"),
                 groove: reg
                     .get(&format!("[Groove{}]", d + 1), "enabled")
