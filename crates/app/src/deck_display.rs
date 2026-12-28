@@ -683,6 +683,7 @@ impl Gpu {
         let mut changed = !self.images_set;
         self.moving = false;
         let four = crate::shows_four_decks(app.get_layout());
+        let skip_scroll = crate::mix_visual::hides_lane_waveforms(app);
         let views = app.global::<MacroLanes>().get_view();
         let looks = app.global::<MacroLanes>().get_look();
         let octaves = app.global::<MacroLanes>().get_octaves();
@@ -1005,6 +1006,9 @@ impl Gpu {
                 // An earlier track's audio is no use to a live deck.
                 self.samples[d] = None;
                 self.scrolling[d].set_samples(None);
+                if skip_scroll {
+                    continue;
+                }
                 let leader = leader.map(|l| (l, clocks[l].0));
                 self.draw_live(
                     d,
@@ -1054,21 +1058,30 @@ impl Gpu {
                 (None, _) => None,
             };
             self.samples[d] = samples.clone();
-            self.scrolling[d].set_samples(samples.map(|s| s as Arc<dyn opendj_waveform::Samples>));
-            for (view, frame, scale) in [
-                (&mut self.scrolling[d], scrolling_frame.as_ref(), wave_scale),
-                (&mut self.overview[d], overview_frame.as_ref(), scale),
-            ] {
-                view.set_track(&self.device, &self.renderer, gpu_track.as_ref());
-                view.encode_render(
+            if skip_scroll {
+                self.scrolling[d].set_samples(None);
+            } else {
+                self.scrolling[d]
+                    .set_samples(samples.map(|s| s as Arc<dyn opendj_waveform::Samples>));
+                self.scrolling[d].set_track(&self.device, &self.renderer, gpu_track.as_ref());
+                self.scrolling[d].encode_render(
                     &self.device,
                     &self.queue,
                     &self.renderer,
-                    frame,
-                    scale,
+                    scrolling_frame.as_ref(),
+                    wave_scale,
                     &mut encoder,
                 );
             }
+            self.overview[d].set_track(&self.device, &self.renderer, gpu_track.as_ref());
+            self.overview[d].encode_render(
+                &self.device,
+                &self.queue,
+                &self.renderer,
+                overview_frame.as_ref(),
+                scale,
+                &mut encoder,
+            );
         }
         self.queue.submit(Some(encoder.finish()));
         if changed {

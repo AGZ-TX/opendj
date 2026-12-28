@@ -47,17 +47,21 @@ Where two audible bands meet, a solid black line about 2–3 px SHALL follow the
 - **THEN** no divider is drawn and that deck fills the well
 
 ### Requirement: Per-track readout
-Under the timeline, equally spaced columns SHALL show each deck of the layout: the mix percent in large bold type (the deck's mix colour above 0%, muted grey at 0%), the artist in bold, and the title in smaller dim type.
+Under the timeline, equally spaced columns SHALL show each deck of the layout: the mix percent in large bold type (the deck's mix colour above 0%, muted grey at 0%), the artist in bold, and the title in smaller dim type. Artist, title and meter text SHALL use the mix-vis playhead and zero tokens so they stay readable on the black well in Light mode.
 
 #### Scenario: Empty deck
 - **WHEN** a deck in the layout has no track
 - **THEN** its column still shows and reads 0%
 
 ### Requirement: Beat tracker
-When two or more decks have a mix share above 0%, a row per audible deck SHALL appear under the columns: the meter (`3/4`, `4/4`, … from the track's beats per bar), a thin line with that many dots, and a dot in the deck's mix colour travelling with that deck's beatgrid.
+When two or more decks have a mix share above 0% and a beatgrid meter, a row per such deck SHALL appear under the columns: the meter (`3/4`, `4/4`, … from the track's beats per bar, denominator 4), a thin line with that many dots, and a dot in the deck's mix colour travelling with that deck's beatgrid.
 
 #### Scenario: One deck audible
 - **WHEN** only one deck is heard
+- **THEN** the beat tracker does not show
+
+#### Scenario: Live decks with no meter
+- **WHEN** two live sources are heard and neither has a beatgrid
 - **THEN** the beat tracker does not show
 
 ### Requirement: Mix colours

@@ -140,7 +140,7 @@ The menu at the top left of the window switches layouts:
 - **4-Deck Grid** shows four equal decks in two rows, 1 and 2 over 3 and
   4, each with its own scrolling waveform over its overview (no waveforms
   above the decks). **Mix** still opens a four-deck stacked mix above the
-  grid. A deck has its cover, title, time, BPM and key along
+  grid, sized from leftover height so the library still fits. A deck has its cover, title, time, BPM and key along
   the top with its number in its colour, the tempo menu, tempo fader and
   key lock on its right, and PLAY, CUE, the loop, Instrumental |
   Acapella, four hot cues and **SYNC** along its foot. Each row's two

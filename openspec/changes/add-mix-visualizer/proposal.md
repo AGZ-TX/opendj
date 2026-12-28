@@ -21,7 +21,7 @@ Mix-share math, the history ring, upcoming interpolation and beat-tracker phase 
 
 - Replacing the scrolling waveforms, or a Mix mode of a waveform's own look menu.
 - Mix share on the tablet app or the phone remote.
-- A default keyboard shortcut (the Mix button and the setting are enough; a shortcut can be added in Settings › Keyboard).
+- A default keyboard shortcut, and a `[Group],key` for Mix (WAVEFORMS is the same: the Mix button and the `mix_visual_visible` setting are enough).
 - Drawing the visualizer with a new wgpu shader.
 
 ## Capabilities

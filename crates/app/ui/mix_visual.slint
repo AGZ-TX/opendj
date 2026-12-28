@@ -8,8 +8,8 @@ export struct MixVisTrack {
     title: string,
     // Beats in a bar (3, 4, …); 0 when the deck has no meter to draw.
     beats: int,
-    // Beat in the bar, 0 to `beats`.
-    phase: float,
+    // Meter written `n/4` from the beatgrid; empty when `beats` is 0.
+    meter: string,
 }
 
 export global MixVisUi {
@@ -18,6 +18,9 @@ export global MixVisUi {
     // 2 or 4: how many columns the layout shows.
     in property <int> decks: 2;
     in property <[MixVisTrack]> tracks: [{}, {}, {}, {}];
+    // Beat in the bar, 0 to that deck's `beats`; updated every frame
+    // without rebuilding the track columns.
+    in property <[float]> phases: [0, 0, 0, 0];
     in property <bool> beats-shown;
     in property <int> beat-rows;
     in property <[string]> past: ["", "", "", ""];
@@ -112,7 +115,7 @@ component MixColumn inherits VerticalLayout {
     }
     Text {
         text: track.artist;
-        color: Theme.text;
+        color: Theme.mix-vis-playhead;
         font-size: 14px;
         font-weight: 700;
         horizontal-alignment: center;
@@ -120,7 +123,7 @@ component MixColumn inherits VerticalLayout {
     }
     Text {
         text: track.title;
-        color: Theme.text-dim;
+        color: Theme.mix-vis-zero;
         font-size: 12px;
         font-weight: 400;
         horizontal-alignment: center;
@@ -135,8 +138,8 @@ component BeatRow inherits HorizontalLayout {
     height: 26px;
     Text {
         width: 32px;
-        text: track.beats + "/4";
-        color: Theme.text-dim;
+        text: track.meter;
+        color: Theme.mix-vis-zero;
         font-family: Theme.number-font;
         font-size: 12px;
         font-weight: 600;
@@ -149,7 +152,7 @@ component BeatRow inherits HorizontalLayout {
         Rectangle {
             y: (parent.height - self.height) / 2;
             height: 1px;
-            background: Theme.border;
+            background: Theme.mix-vis-zero;
         }
         property <int> n: max(track.beats, 1);
         for i in n: Rectangle {
@@ -161,7 +164,7 @@ component BeatRow inherits HorizontalLayout {
             background: Theme.mix-vis-zero;
         }
         Rectangle {
-            x: line.width * (Math.mod(track.phase, n) + 0.5) / n - self.width / 2;
+            x: line.width * (Math.mod(MixVisUi.phases[deck], n) + 0.5) / n - self.width / 2;
             y: (parent.height - self.height) / 2;
             width: 7px;
             height: 7px;
@@ -173,8 +176,13 @@ component BeatRow inherits HorizontalLayout {
 
 export component MixVisualizer inherits VerticalLayout {
     spacing: 0px;
-    MixArea { vertical-stretch: 1; min-height: 72px; }
-    HorizontalLayout {
+    // Labels need 78px under a 72px well. On 4-Deck Grid the parent may
+    // be shorter than that; hide chrome rather than overflow the library.
+    property <bool> readout: self.height >= 150px;
+    property <bool> tracker: MixVisUi.beats-shown && MixVisUi.beat-rows > 0
+        && self.height >= 150px + MixVisUi.beat-rows * 26px + 12px;
+    MixArea { vertical-stretch: 1; min-height: 0px; }
+    if readout: HorizontalLayout {
         height: 78px;
         padding-left: 16px;
         padding-right: 16px;
@@ -186,7 +194,7 @@ export component MixVisualizer inherits VerticalLayout {
             horizontal-stretch: 1;
         }
     }
-    if MixVisUi.beats-shown: VerticalLayout {
+    if tracker: VerticalLayout {
         height: MixVisUi.beat-rows * 26px + 12px;
         padding-left: 24px;
         padding-right: 40px;

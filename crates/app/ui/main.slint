@@ -209,6 +209,10 @@ export component AppWindow inherits Window {
     // Player and Prep; WAVEFORMS stays as it is while Mix is on.
     property <bool> mix-view: MixVisUi.shown && layout != 1 && layout != 3 && !library-expanded;
     property <length> mix-chrome: 78px + (MixVisUi.beats-shown ? MixVisUi.beat-rows * 26px + 12px : 0px);
+    // 4-Deck Grid has no waveform strip; Mix is additive. Cap it so a
+    // 1280×720 window keeps about three library rows (80px).
+    property <length> mix-grid-budget: max(0px, LibraryEdit.window-height - other-rows - 80px);
+    property <length> mix-h: grid4 ? min(72px + mix-chrome, mix-grid-budget) : strip-h + mix-chrome;
     // The waveform (or Mix well) strip at the chosen height step, while
     // the grip is dragged, or while the drop-down's slider is moving.
     property <length> strip-h: wave-grip.dragging ? wave-grip.drag-height : WaveHeight.sliding ? slide-height : strip-heights[wave-level - 1];
@@ -260,7 +264,7 @@ export component AppWindow inherits Window {
     // the FX bar. Both come back when the window grows. Pressing PADS or
     // FX while folded shows it anyway, until the window has room again.
     property <length> rows-floor: 170px;
-    property <length> fold-room: LibraryEdit.window-height - 92px - (grid4 && !mix-view ? 0px : strip-heights[0]) - (mix-view ? mix-chrome : 0px) - rows-floor;
+    property <length> fold-room: LibraryEdit.window-height - 92px - (grid4 && !mix-view ? 0px : grid4 ? 72px : strip-heights[0]) - (mix-view && !grid4 ? mix-chrome : 0px) - rows-floor;
     property <length> fx-row: fx-bar-height + 1px;
     // A deck playing the Mixer or an instrument keeps the pads' room: its
     // strips or keys fill it.
@@ -289,7 +293,7 @@ export component AppWindow inherits Window {
     property <length> library-floor: 230px;
     // The window's height as `changed height` passes it on: reading
     // root.height here would tie the window's own size to the waveforms'.
-    property <length> strip-room: LibraryEdit.window-height - other-rows - library-floor - (mix-view ? mix-chrome : 0px);
+    property <length> strip-room: LibraryEdit.window-height - other-rows - library-floor - (mix-view && !grid4 ? mix-chrome : 0px);
     property <int> wave-fits: strip-heights[9] <= strip-room ? 10 : strip-heights[8] <= strip-room ? 9 : strip-heights[7] <= strip-room ? 8 : strip-heights[6] <= strip-room ? 7 : strip-heights[5] <= strip-room ? 6 : strip-heights[4] <= strip-room ? 5 : strip-heights[3] <= strip-room ? 4 : strip-heights[2] <= strip-room ? 3 : strip-heights[1] <= strip-room ? 2 : 1;
     // While the drop-down's slider is dragged: the strip's height between
     // the two steps either side of it, up to the highest that fits.
@@ -980,9 +984,9 @@ export component AppWindow inherits Window {
                                 if layout == 4: SegmentLine { }
                                 if layout == 4: JogsButton { on <=> root.jogs-visible; changed-to(on) => { jogs-visible-changed(on); } }
                                 SegmentLine { }
-                                WaveformsButton { on <=> root.waveforms-visible; fits: wave-fits; changed-to(on) => { waveforms-visible-changed(on); } }
-                                SegmentLine { }
                                 MixButton { on <=> MixVisUi.shown; changed-to(on) => { MixVisUi.toggled(on); } }
+                                SegmentLine { }
+                                WaveformsButton { on <=> root.waveforms-visible; fits: wave-fits; changed-to(on) => { waveforms-visible-changed(on); } }
                             }
                             if !player: Rectangle { horizontal-stretch: 1; }
                             // Between the pills, centred on the window (as the
@@ -1038,7 +1042,7 @@ export component AppWindow inherits Window {
                         // (Prep has no such button: its waveform always shows). Mix
                         // takes this band, with room under the well for percents
                         // and the beat tracker.
-                        height: library-expanded || player ? 0px : mix-view ? strip-h + mix-chrome : !(waveforms-visible || prep) || grid4 ? 0px : strip-h;
+                        height: library-expanded || player ? 0px : mix-view ? mix-h : !(waveforms-visible || prep) || grid4 ? 0px : strip-h;
                         visible: !library-expanded && !player && (mix-view || ((waveforms-visible || prep) && !grid4));
                         background: mix-view ? Theme.mix-vis-bg : Theme.well;
                         if mix-view: MixVisualizer { width: parent.width; height: parent.height; }
@@ -1516,7 +1520,7 @@ export component AppWindow inherits Window {
         // or shorter; over everything, so it can be grabbed from just
         // below the line too. While dragging, the waveforms take its height.
         wave-grip := WaveHeightGrip {
-            visible: waveforms.visible && map-scale == 1.0;
+            visible: waveforms.visible && map-scale == 1.0 && !(mix-view && grid4);
             x: waveforms.absolute-position.x - keys.absolute-position.x;
             y: 0;
             width: waveforms.width;

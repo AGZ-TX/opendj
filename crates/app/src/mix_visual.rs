@@ -7,8 +7,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use opendj_app_core::mix_visual::{
-    self, audible_count, beat_phase, percents, smooth_shares, stacked_paths, timeline_columns,
-    MixSchedule, MixTimeline, PLAYHEAD,
+    self, audible_count, beat_phase, meter_label, percents, smooth_shares, stacked_paths,
+    timeline_columns, MixSchedule, MixTimeline, PLAYHEAD,
 };
 use opendj_control::{ControlHandle, ControlRegistry};
 use opendj_engine::engine::xfader_gains;
@@ -23,6 +23,7 @@ pub struct State {
     timeline: MixTimeline,
     mixer: Mixer,
     tracks_ui: Rc<VecModel<MixVisTrack>>,
+    phases: Rc<VecModel<f32>>,
     past: Rc<VecModel<SharedString>>,
     future: Rc<VecModel<SharedString>>,
     smoothed: [f32; mix_visual::MAX_DECKS],
@@ -91,12 +92,14 @@ pub fn install(app: &AppWindow, registry: &ControlRegistry) -> Rc<RefCell<State>
         artist: SharedString::new(),
         title: SharedString::new(),
         beats: 0,
-        phase: 0.0,
+        meter: SharedString::new(),
     };
     let tracks_ui = Rc::new(VecModel::from(vec![blank; NUM_DECKS]));
+    let phases = Rc::new(VecModel::from(vec![0.0f32; NUM_DECKS]));
     let past = Rc::new(VecModel::from(vec![SharedString::new(); NUM_DECKS]));
     let future = Rc::new(VecModel::from(vec![SharedString::new(); NUM_DECKS]));
     ui.set_tracks(ModelRc::from(tracks_ui.clone()));
+    ui.set_phases(ModelRc::from(phases.clone()));
     ui.set_past(ModelRc::from(past.clone()));
     ui.set_future(ModelRc::from(future.clone()));
     ui.on_toggled(|on| settings::set("mix_visual_visible", serde_json::json!(on)));
@@ -104,6 +107,7 @@ pub fn install(app: &AppWindow, registry: &ControlRegistry) -> Rc<RefCell<State>
         timeline: MixTimeline::new(),
         mixer: Mixer::new(registry),
         tracks_ui,
+        phases,
         past,
         future,
         smoothed: [0.0; mix_visual::MAX_DECKS],
@@ -115,13 +119,28 @@ pub fn install(app: &AppWindow, registry: &ControlRegistry) -> Rc<RefCell<State>
     {
         let state = state.clone();
         ui.on_resized(move |w, h| {
-            let mut s = state.borrow_mut();
+            // Frame already holds this RefCell; a chrome height change can
+            // fire resized from set_beats_shown. Skip this tick.
+            let Ok(mut s) = state.try_borrow_mut() else {
+                return;
+            };
             if w > 0.0 && h > 0.0 {
                 s.view = (w, h);
             }
         });
     }
     state
+}
+
+/// Mix has taken the stacked waveform lanes (2-Deck, 4-Deck, Compact).
+/// Grid still draws a waveform in each deck, so GPU scrolling stays on.
+pub(crate) fn hides_lane_waveforms(app: &AppWindow) -> bool {
+    let layout = app.get_layout();
+    app.global::<MixVisUi>().get_shown()
+        && layout != crate::PLAYER_LAYOUT
+        && layout != crate::PREP_LAYOUT
+        && layout != crate::GRID_LAYOUT
+        && !app.get_library_expanded()
 }
 
 pub fn frame(
@@ -201,8 +220,15 @@ pub fn frame(
             artist: info.artist,
             title: info.title,
             beats: if d < n { beats } else { 0 },
-            phase,
+            meter: if d < n && beats > 0 {
+                meter_label(beats as u32).into()
+            } else {
+                SharedString::new()
+            },
         });
+        if state.phases.row_data(d) != Some(phase) {
+            state.phases.set_row_data(d, phase);
+        }
     }
     let audible = audible_count(state.smoothed, n);
     let beat_rows = rows
@@ -210,7 +236,7 @@ pub fn frame(
         .take(n)
         .filter(|t| t.percent > 0 && t.beats > 0)
         .count();
-    ui.set_beats_shown(audible >= 2);
+    ui.set_beats_shown(audible >= 2 && beat_rows > 0);
     ui.set_beat_rows(beat_rows as i32);
     kept(&state.tracks_ui, rows);
 
