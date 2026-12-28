@@ -18,3 +18,4 @@
 ## 3. Docs
 
 - [x] 3.1 Guide: Mix in the layouts page
+- [x] 3.2 app-layout spec delta: Mix in the view pill beside WAVEFORMS

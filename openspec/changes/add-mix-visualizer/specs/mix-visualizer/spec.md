@@ -21,6 +21,10 @@ The top bar's view pill SHALL include a Mix segment beside WAVEFORMS. Mix SHALL 
 - **WHEN** the layout is Player or Prep
 - **THEN** Mix is not offered and the Mix Visualizer does not show
 
+#### Scenario: 4-Deck Grid
+- **WHEN** Mix is turned on in 4-Deck Grid
+- **THEN** the Mix Visualizer appears above the grid as an extra band (Grid decks keep their own waveforms) and is sized from leftover height so the library still fits
+
 ### Requirement: Stacked mix timeline
 The visualizer SHALL draw on a solid black well. Each deck of the layout (two in 2-Deck / 2-Deck Basic, four in 4-Deck / 4-Deck Compact / 4-Deck Grid) SHALL be a horizontal band whose thickness is that deck's normalised share of the mix: channel fader × crossfader side × whether it plays (or a live source plays), normalised so the audible decks sum to 100%. A silent mix SHALL show 0% on every deck.
 
